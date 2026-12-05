@@ -1,9 +1,9 @@
-1. **Expand Product Catalogue**: There are 11 requests for products that are not part of the catalogue. Expanding the product range could capture additional sales opportunities and meet customer demand.
+1. **Expand Product Range**: The company is missing several paper sizes (A3, A5) that customers are requesting. By adding these sizes to the inventory, the company can fulfill more orders and potentially increase sales revenue. Currently, there are 11 requests for products not in the catalogue, which indicates a demand that is not being met.
 
-2. **Improve Fulfillment Rates**: With 11 partially fulfilled and 3 not fulfilled requests, enhancing inventory management and supplier relationships could improve fulfillment rates, leading to increased customer satisfaction and revenue.
+2. **Improve Stock Management**: With 13 partially fulfilled requests and 1 not fulfilled, it is crucial to enhance inventory management. This could involve better forecasting of demand based on sales trends, particularly for top-selling items like Standard copy paper, which sold 250,800 units. Ensuring these items are always in stock can help improve fulfillment rates.
 
-3. **Focus on Top-Selling Products**: The top-selling products include Flyers, Poster paper, and Cardstock. Increasing stock levels of these items could help meet demand and boost sales revenue.
+3. **Supplier Relationships**: The supplier spend is significant at $9,369.59 for 34 restock orders. Evaluating supplier performance and possibly negotiating better terms or finding alternative suppliers could reduce costs and improve delivery times, which are currently causing fulfillment issues.
 
-4. **Optimize Supplier Spend**: The supplier spend is $2241.53 with 29 restock orders. Negotiating better terms with suppliers or consolidating orders could reduce costs and improve margins.
+4. **Delivery Reliability**: There are multiple instances of delayed deliveries (9 requests could not be delivered by April 15, 2025). Improving logistics and ensuring timely deliveries can enhance customer satisfaction and reduce the number of partially fulfilled requests.
 
-5. **Enhance Delivery Timeliness**: There are multiple instances of delayed deliveries. Improving logistics and ensuring timely delivery could enhance customer satisfaction and reduce the number of partially fulfilled requests.
+5. **Promotional Strategies for Best Sellers**: The top-selling product, Standard copy paper, generated $8,529.80 in revenue. Implementing promotional strategies or discounts on this product could further boost sales, especially if bundled with other products that are frequently restocked.

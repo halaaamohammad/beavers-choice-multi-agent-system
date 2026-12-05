@@ -608,6 +608,7 @@ import json
 import math
 import re
 from pathlib import Path
+from dataclasses import dataclass
 from typing import Any, Optional
 
 from smolagents import OpenAIServerModel, ToolCallingAgent, tool
@@ -641,13 +642,16 @@ UNSUPPORTED_SIZES = {"a0", "a1", "a2", "a3", "a5", "a6"}
 # Lookup of every sellable product by its exact database name.
 CATALOG: dict[str, dict] = {item["item_name"]: item for item in paper_supplies}
 
-# Bookkeeping that lets the test harness report on each request.
-# RESTOCK_ARRIVALS: item_name -> date the latest restock reaches our warehouse.
-# REQUEST_LOG:      request id -> what happened (lines sold / unavailable).
-RESTOCK_ARRIVALS: dict[str, str] = {}
-REQUEST_LOG: dict[int, dict] = {}
-CURRENT_REQUEST: dict[str, Optional[int]] = {"id": None}
+# Units. The catalogue prices paper by the sheet, so a customer's "ream" is converted
+# openly (and shown to the customer) using the standard ream size.
+SHEETS_PER_REAM = 500
+SHEET_CATEGORIES = {"paper", "specialty"}
 
+# Bookkeeping shared by the tools and the test harness.
+# RESTOCK_ARRIVALS: item_name -> date the latest supplier delivery reaches our warehouse.
+# CURRENT_REQUEST:  id of the request being handled (its ledger is in ORDERS, section 2b).
+RESTOCK_ARRIVALS: dict[str, str] = {}
+CURRENT_REQUEST: dict[str, Optional[int]] = {"id": None}
 
 # --------------------------------------------------------------------------
 # 2. Catalogue matching
@@ -662,7 +666,7 @@ _NOISE_TOKENS = {
     "sheet", "of", "in", "a", "an", "the", "for", "and", "with", "our", "your",
     "high", "quality", "various", "assorted", "color", "colour", "white", "sturdy",
     "pack", "packet", "ream", "roll", "piece", "a4", "size", "sized", "inch",
-    "width", "biodegradable", "per", "heavy",
+    "width", "biodegradable", "per", "heavy", "variou",
 }
 # Descriptive adjectives that are ignored when a real product word is present.
 _MODIFIER_TOKENS = {"colored", "recycled", "bright"}
@@ -761,6 +765,380 @@ def resolve_catalog_item(description: str) -> Optional[str]:
 
 
 # --------------------------------------------------------------------------
+# 2b. Reading the request and the order ledger
+# --------------------------------------------------------------------------
+# Every line of the customer's message is read by code (not by an LLM) into an
+# OrderLine that keeps the ORIGINAL wording, quantity and unit next to the
+# normalised catalogue item, quantity, price and execution status. The tools update
+# these records, so the reply that reaches the customer can be checked against what
+# was really executed (section 2c) instead of against what an LLM remembers.
+
+@dataclass
+class OrderLine:
+    """One thing the customer asked for, from the request to the final outcome."""
+    line_no: int
+    original_text: str                  # e.g. '500 reams of printer paper'
+    description: str                    # e.g. 'printer paper'
+    original_quantity: int              # 500
+    original_unit: Optional[str] = None  # 'ream' (None when the customer gave no unit)
+    # Filled in by the inventory check:
+    item_name: Optional[str] = None     # exact catalogue name
+    units_requested: Optional[int] = None  # quantity in catalogue units (sheets, rolls, ...)
+    conversion_note: str = ""           # '500 reams = 250,000 sheets (500 sheets per ream)'
+    substitution_note: str = ""         # set when the catalogue item is only a close match
+    status: str = "pending"             # pending|available|needs_restock|sold|declined|needs_clarification
+    reason: str = ""                    # customer-friendly reason for a declined line
+    reorder_quantity: int = 0
+    expected_delivery_date: Optional[str] = None
+    # Filled in by the sale:
+    unit_price: Optional[float] = None
+    list_total: Optional[float] = None  # units x unit price, before discount
+    line_total: Optional[float] = None  # after the volume discount
+
+    def decline(self, reason: str, status: str = "declined") -> None:
+        self.status, self.reason = status, reason
+
+
+@dataclass
+class OrderRecord:
+    """The ledger for one customer request: every line plus the sale it produced."""
+    request_id: int
+    request_text: str
+    request_date: str
+    delivery_deadline: Optional[str]
+    lines: list[OrderLine]
+    order_reference: Optional[str] = None
+    discount_rate: float = 0.0
+    subtotal: float = 0.0
+    discount_amount: float = 0.0
+    total: float = 0.0
+    pricing_explanation: str = ""
+    delivery_date: Optional[str] = None
+    completed_by: str = "agents"        # "agents" or "safety_net" (see handle_customer_request)
+    reply_source: str = ""              # "agents", "agents_after_feedback" or "order_records"
+
+    def lines_with(self, *statuses: str) -> list[OrderLine]:
+        return [line for line in self.lines if line.status in statuses]
+
+
+# Registry of ledgers, one per request id (also read by the business advisor).
+ORDERS: dict[int, OrderRecord] = {}
+
+
+def _active_order() -> OrderRecord:
+    """The ledger of the request being handled right now (tools never take quantities)."""
+    order = ORDERS.get(CURRENT_REQUEST["id"])
+    if order is None:
+        raise RuntimeError("There is no customer request being handled.")
+    return order
+
+
+# --- reading the customer's message -----------------------------------------
+
+_MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+          r"sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
+_DATE_IN_TEXT = re.compile(rf"\b{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s*\d{{4}})?\b",
+                           re.IGNORECASE)
+
+# Things that contain numbers but are not quantities: dates, sizes (8.5"x11"), percentages.
+_NOT_A_QUANTITY = [
+    _DATE_IN_TEXT,
+    re.compile(r"\d{4}-\d{2}-\d{2}"),
+    re.compile(r"\d+(?:\.\d+)?\s*\"?\s*x\s*\d+(?:\.\d+)?\s*\"?", re.IGNORECASE),
+    re.compile(r"\d+(?:\.\d+)?\s*%"),
+]
+
+# "<number> [unit [of]] <description>" up to the start of the next item or the end of
+# the sentence.
+_ORDER_LINE_PATTERN = re.compile(
+    r"""
+    (?<![\w.,$])(?P<qty>\d{1,3}(?:,\d{3})+|\d+)(?![\w.,]*\d)      # the quantity
+    \s+
+    (?:(?P<unit>sheets?|reams?|rolls?|packets?|packs?|packages?|boxes|box|cartons?)\b
+       \s*(?:of\s+)?)?                                            # optional selling unit
+    (?P<desc>[^\n;]+?)                                            # the product wording
+    (?=   \s*,?\s*(?:and\s+|along\s+with\s+|plus\s+)?(?<![\w.,$])\d   # next quantity
+        | \s+for\s | \s+(?:to\s+be\s+)?deliver | \s+by\s | \s+needed
+        | \s+(?:we|i)\s | [.;]\s | \.$ | \n | $ )
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+
+
+def _extract_deadline(text: str, request_date: str) -> Optional[str]:
+    """First calendar date written in the message (e.g. 'April 15, 2025'), as YYYY-MM-DD."""
+    match = _DATE_IN_TEXT.search(text)
+    if not match:
+        return None
+    cleaned = re.sub(r"(?<=\d)(st|nd|rd|th)", "", match.group(0))
+    if not re.search(r"\d{4}", cleaned):
+        cleaned += f" {request_date[:4]}"
+    parsed = pd.to_datetime(cleaned, errors="coerce")
+    return None if pd.isna(parsed) else parsed.strftime("%Y-%m-%d")
+
+
+def parse_customer_request(request_text: str, request_id: int, request_date: str) -> OrderRecord:
+    """
+    Read the customer's message into an OrderRecord that keeps every requested line
+    with its original wording, quantity and unit.
+    """
+    masked = request_text
+    for pattern in _NOT_A_QUANTITY:
+        masked = pattern.sub(lambda m: "_" * len(m.group(0)), masked)
+
+    lines: list[OrderLine] = []
+    for match in _ORDER_LINE_PATTERN.finditer(masked):
+        description = request_text[match.start("desc"):match.end("desc")].strip(" \t,.:;")
+        original_text = request_text[match.start():match.end("desc")].strip(" \t,.:;")
+        unit = match.group("unit")
+        if unit:
+            unit = "box" if unit.lower().startswith("box") else unit.lower().rstrip("s")
+        lines.append(OrderLine(
+            line_no=len(lines) + 1,
+            original_text=re.sub(r"\s+", " ", original_text),
+            description=description,
+            original_quantity=int(match.group("qty").replace(",", "")),
+            original_unit=unit,
+        ))
+    return OrderRecord(
+        request_id=request_id, request_text=request_text, request_date=request_date,
+        delivery_deadline=_extract_deadline(request_text, request_date), lines=lines)
+
+
+# --- units -------------------------------------------------------------------
+
+_ROLL_ITEMS = {"Party streamers", "Decorative adhesive tape (washi tape)",
+               "Rolls of banner paper (36-inch width)"}
+
+
+def _selling_unit(item_name: str) -> str:
+    """The unit the catalogue price refers to (sheet, roll or single unit)."""
+    if item_name in _ROLL_ITEMS:
+        return "roll"
+    return "sheet" if CATALOG[item_name]["category"] in SHEET_CATEGORIES else "unit"
+
+
+def _quantity_text(units: int, item_name: str) -> str:
+    unit = _selling_unit(item_name)
+    return f"{units:,} {unit}{'' if units == 1 else 's'}"
+
+
+def _convert_to_catalog_units(line: OrderLine, item_name: str) -> tuple[Optional[int], str, str]:
+    """
+    Turn the customer's quantity and unit into catalogue units.
+
+    Returns (units, conversion_note, clarification). A known pack size (a ream is
+    500 sheets) is converted openly; an unknown one is NOT guessed - the customer is
+    asked instead.
+    """
+    unit, quantity = line.original_unit, line.original_quantity
+    selling = _selling_unit(item_name)
+    if unit is None or unit == selling:
+        return quantity, "", ""
+    if unit == "ream" and selling == "sheet":
+        sheets = quantity * SHEETS_PER_REAM
+        return sheets, (f"{quantity:,} {'ream' if quantity == 1 else 'reams'} = {sheets:,} sheets "
+                        f"({SHEETS_PER_REAM} sheets per ream)"), ""
+    return None, "", (
+        f"We sell {item_name.lower()} by the single {selling}, and we do not know how many come "
+        f"in a {unit}. Please tell us how many individual {selling}s you need and we will quote it.")
+
+
+def _substitution_note(description: str, item_name: str) -> str:
+    """Say so when the catalogue item is only a close match for the customer's wording."""
+    lowered = description.lower()
+    if any(re.search(pattern, lowered) for pattern, _ in _PHRASE_SYNONYMS):
+        return ""   # an explicit, deliberate mapping (e.g. poster boards -> large poster paper)
+    own_tokens = set(_CATALOG_TOKENS[item_name])
+    unmatched = [t for t in dict.fromkeys(_normalize_tokens(description))
+                 if t not in own_tokens and t not in _GENERIC_TOKENS and t != "colored"]
+    if not unmatched:
+        return ""
+    return (f"closest catalogue item; we do not stock a separate "
+            f"'{' '.join(unmatched)}' variant")
+
+
+def _not_offered_reason(line: OrderLine) -> str:
+    size = re.search(r"\b(a[0-6])\b", line.description, re.IGNORECASE)
+    if size and size.group(1).lower() in UNSUPPORTED_SIZES:
+        return (f"We do not stock {size.group(1).upper()} paper; our paper sizes are A4 "
+                "and letter size.")
+    return "This product is not part of our catalogue."
+
+
+# --------------------------------------------------------------------------
+# 2c. Customer reply: rendering from the ledger and validation against it
+# --------------------------------------------------------------------------
+
+def _money(value: float) -> str:
+    return f"${value:,.2f}"
+
+
+def _pretty_date(iso_date: str) -> str:
+    parsed = datetime.strptime(iso_date, "%Y-%m-%d")
+    return f"{parsed.strftime('%B')} {parsed.day}, {parsed.year}"
+
+
+def _delivery_text(order: OrderRecord) -> str:
+    """Delivery promise: by the customer's deadline, or on the ready date if none was given."""
+    if order.delivery_deadline:
+        return f"by {_pretty_date(order.delivery_deadline)}"
+    return f"on {_pretty_date(order.delivery_date or order.request_date)}"
+
+
+def render_order_summary(order: OrderRecord) -> str:
+    """
+    The itemised outcome for EVERY line the customer asked for, built only from
+    recorded results: original wording, what was confirmed (item, quantity, unit
+    price, line amount) or why not, then subtotal, discount and total.
+    """
+    sold = order.lines_with("sold")
+    unsold = order.lines_with("declined", "needs_clarification")
+    out: list[str] = []
+
+    if sold:
+        out += [f"Order reference: {order.order_reference}",
+                f"Delivery: {_delivery_text(order)}", "", "Items we confirm:"]
+        for line in sold:
+            quantity = line.conversion_note or _quantity_text(line.units_requested, line.item_name)
+            out.append(f"{line.line_no}. You asked for: {line.original_text}")
+            out.append(f"   We confirm: {line.item_name} - {quantity} x {_money(line.unit_price)} "
+                       f"per {_selling_unit(line.item_name)} = {_money(line.list_total)}")
+            if line.substitution_note:
+                out.append(f"   Note: {line.substitution_note}.")
+        out.append("")
+        out.append(f"Subtotal: {_money(order.subtotal)}")
+        if order.discount_rate:
+            out.append(f"Volume discount ({round(order.discount_rate * 100)}%): "
+                       f"-{_money(order.discount_amount)}")
+        out.append(f"Total: {_money(order.total)}")
+        out.append(order.pricing_explanation)
+
+    if unsold:
+        if out:
+            out.append("")
+        out.append("Items we cannot supply:")
+        for line in unsold:
+            out.append(f"{line.line_no}. You asked for: {line.original_text}")
+            out.append(f"   Not supplied: {line.reason}")
+    return "\n".join(out)
+
+
+NO_LINES_REPLY = (
+    "Dear Customer,\n\nThank you for contacting Beaver's Choice Paper Company. We could not "
+    "find a list of items with quantities in your message. Please send us each product and "
+    "the number you need (for example \"500 sheets of A4 paper\") and the date you need them "
+    "by, and we will quote it straight away.\n\nBest regards,\nBeaver's Choice Paper Company"
+)
+
+
+def render_customer_reply(order: OrderRecord) -> str:
+    """A complete customer reply written from the ledger alone (used when the agents' own
+    reply fails the checks in validate_customer_reply)."""
+    if not order.lines:
+        return NO_LINES_REPLY
+    sold = bool(order.lines_with("sold"))
+    unsold = order.lines_with("declined", "needs_clarification")
+    if sold and unsold:
+        closing = ("Only part of your request can be supplied; the reason for each remaining "
+                   "item is shown above. Please contact us if you would like to discuss "
+                   "alternatives for those items.")
+    elif sold:
+        closing = "Thank you for choosing Beaver's Choice Paper Company."
+    else:
+        closing = ("We are sorry that we cannot supply this request as asked. The reason for "
+                   "each item is shown above. Please contact us and we will be happy to "
+                   "suggest alternatives.")
+    return ("Dear Customer,\n\nThank you for your request. Here is the outcome for each item "
+            f"you asked for.\n\n{render_order_summary(order)}\n\n{closing}\n\n"
+            "Best regards,\nBeaver's Choice Paper Company")
+
+
+def _numbers_match(value: float, allowed: set[float]) -> bool:
+    return any(abs(value - a) < 0.005 for a in allowed)
+
+
+def _squash(text: str) -> str:
+    """Compare wording ignoring case, markdown emphasis and runs of whitespace."""
+    return re.sub(r"\s+", " ", text.replace("*", "")).strip().lower()
+
+
+def validate_customer_reply(reply: str, order: OrderRecord) -> list[str]:
+    """
+    Check a customer reply against what was actually executed. Returns a list of
+    problems (empty list = the reply is faithful to the ledger):
+
+      * every requested line is restated with the customer's own wording and quantity,
+        followed by its recorded outcome (confirmed with its amount, or declined with
+        the recorded reason), and any unit conversion or close-match note is shown;
+      * the order reference appears if, and only if, something was sold;
+      * every dollar amount shown is a recorded price, line amount, subtotal,
+        discount or total - nothing invented, and the total is stated;
+      * every quantity shown next to a unit is a quantity from the request or its
+        stated conversion; every percentage is the recorded discount rate.
+
+    Privacy (no costs, margins, stock or error text) is enforced separately by
+    make_customer_safe.
+    """
+    problems: list[str] = []
+    sold = order.lines_with("sold")
+
+    # 1. Order reference
+    if sold and order.order_reference not in reply:
+        problems.append(f"the order reference {order.order_reference} is missing")
+    if not sold and re.search(r"\bBC-\d", reply):
+        problems.append("an order reference is shown although nothing was sold")
+
+    # 2. Every original line is restated as the customer wrote it, with its recorded outcome
+    squashed = _squash(reply)
+    for line in order.lines:
+        label = f"line {line.line_no} ('{line.original_text}')"
+        if _squash(line.original_text) not in squashed:
+            problems.append(f"{label} is not restated with its original wording and quantity")
+        elif line.status in ("declined", "needs_clarification"):
+            if _squash(line.reason) not in squashed:
+                problems.append(f"{label} does not give the recorded reason: \"{line.reason}\"")
+        elif line.status == "sold":
+            if line.conversion_note and _squash(line.conversion_note) not in squashed:
+                problems.append(f"{label} does not show the unit conversion: {line.conversion_note}")
+            if line.substitution_note and _squash(line.substitution_note) not in squashed:
+                problems.append(f"{label} does not mention that it is a {line.substitution_note}")
+            if f"{line.list_total:,.2f}" not in reply and f"{line.line_total:,.2f}" not in reply:
+                problems.append(f"{label} does not show its amount")
+
+    # 3. Money reconciles with the records
+    allowed_money: set[float] = set()
+    for line in sold:
+        allowed_money |= {line.unit_price, line.list_total, line.line_total}
+    if sold:
+        allowed_money |= {order.subtotal, order.discount_amount, order.total}
+    shown_money = [float(m.replace(",", "")) for m in re.findall(r"\$\s?(\d[\d,]*(?:\.\d+)?)", reply)]
+    for value in shown_money:
+        if not _numbers_match(value, allowed_money):
+            problems.append(f"the amount ${value:,.2f} does not match any recorded price")
+    if sold and not _numbers_match(order.total, set(shown_money)):
+        problems.append(f"the total {_money(order.total)} is not stated")
+
+    # 4. Quantities next to a unit come from the request (or its stated conversion)
+    allowed_quantities = {1, SHEETS_PER_REAM} | {tier for tier, _ in VOLUME_DISCOUNT_TIERS}
+    for line in order.lines:
+        allowed_quantities |= {line.original_quantity, line.units_requested} - {None}
+    allowed_quantities.add(sum(line.units_requested for line in sold))
+    for text in re.findall(r"(\d[\d,]*)\s+(?:sheets?|reams?|rolls?|units?|pieces?|packets?|packs?|boxes|cartons?)\b",
+                           reply, flags=re.IGNORECASE):
+        if int(text.replace(",", "")) not in allowed_quantities:
+            problems.append(f"the quantity {text} does not match the request or the order")
+
+    # 5. Percentages are the recorded discount (or part of the customer's own wording)
+    allowed_percent = {round(order.discount_rate * 100)} if sold else set()
+    allowed_percent |= {float(p) for p in re.findall(r"(\d+(?:\.\d+)?)\s*%", order.request_text)}
+    for percent in re.findall(r"(\d+(?:\.\d+)?)\s*%", reply):
+        if float(percent) not in allowed_percent:
+            problems.append(f"the percentage {percent}% does not match the recorded discount")
+    return problems
+
+
+# --------------------------------------------------------------------------
 # 3. Internal helpers (used by the tools; not exposed to the LLMs directly)
 # --------------------------------------------------------------------------
 
@@ -782,26 +1160,6 @@ def _optional_date(value: Any) -> Optional[str]:
         return _to_iso_date(value)
     except ValueError:
         return None
-
-
-def _parse_order_lines(items_json: str) -> list[dict]:
-    """
-    Parse the JSON list of order lines the agents pass between each other.
-
-    Accepts [{"item": "A4 paper", "quantity": 500}, ...] (also "item_name" or
-    "description" for the name) and merges duplicate lines for the same item.
-    """
-    data = json.loads(items_json) if isinstance(items_json, str) else items_json
-    if isinstance(data, dict):
-        data = data.get("items", data.get("lines", [data]))
-
-    lines: list[dict] = []
-    for entry in data:
-        description = entry.get("item") or entry.get("item_name") or entry.get("description")
-        quantity = int(float(entry.get("quantity", entry.get("units", 0))))
-        if description and quantity > 0:
-            lines.append({"requested_as": str(description), "quantity": quantity})
-    return lines
 
 
 def _current_stock(item_name: str, as_of_date: str) -> int:
@@ -829,11 +1187,12 @@ def _volume_discount_rate(total_units: int) -> float:
 
 def _price_lines(lines: list[tuple[str, int]]) -> dict:
     """
-    Price (item_name, quantity) pairs with the volume discount.
+    Price (item_name, units) pairs with the volume discount.
 
-    Returns the priced lines, the discount rate, the total and a customer-friendly
-    explanation. This is the single source of truth for prices: the quote and the
-    final sale both call it, so the customer is always charged what was quoted.
+    Returns the priced lines, discount rate, subtotal, discount amount, total and a
+    customer-friendly explanation. This is the single source of truth for prices: the
+    quote and the final sale both call it, so the customer is always charged what was
+    quoted, and subtotal - discount_amount == total exactly.
     """
     total_units = sum(quantity for _, quantity in lines)
     rate = _volume_discount_rate(total_units)
@@ -848,18 +1207,17 @@ def _price_lines(lines: list[tuple[str, int]]) -> dict:
             "line_total_before_discount": list_total,
             "line_total": round(list_total * (1 - rate), 2),
         })
+    subtotal = round(sum(line["line_total_before_discount"] for line in priced), 2)
     total = round(sum(line["line_total"] for line in priced), 2)
     if rate:
-        explanation = (
-            f"A {int(rate * 100)}% volume discount was applied because the order "
-            f"covers {total_units:,} units in total."
-        )
+        explanation = (f"A {round(rate * 100)}% volume discount applies because your order "
+                       f"covers {total_units:,} units in total.")
     else:
-        explanation = (
-            f"Standard catalogue prices apply; orders of {VOLUME_DISCOUNT_TIERS[-1][0]} "
-            "units or more receive a volume discount."
-        )
-    return {"lines": priced, "discount_rate": rate, "total": total,
+        explanation = (f"No volume discount applies: discounts start at "
+                       f"{VOLUME_DISCOUNT_TIERS[-1][0]} units in total and your order covers "
+                       f"{total_units:,} units.")
+    return {"lines": priced, "discount_rate": rate, "subtotal": subtotal,
+            "discount_amount": round(subtotal - total, 2), "total": total,
             "pricing_explanation": explanation}
 
 
@@ -900,24 +1258,144 @@ def _place_restock_order(item_name: str, quantity: int, order_date: str) -> dict
             "transaction_id": transaction_id}
 
 
-def _record(event: str, payload: Any) -> None:
-    """Append `payload` to the log of the request currently being processed."""
-    request_id = CURRENT_REQUEST["id"]
-    if request_id is None:
+# --------------------------------------------------------------------------
+# 3b. Order processing on the ledger (used by the tools and by the safety net)
+# --------------------------------------------------------------------------
+
+def _late_reason(deadline: str) -> str:
+    return f"We could not deliver this item by {_pretty_date(deadline)}."
+
+
+UNAVAILABLE_REASON = "This item is not available in the quantity requested."
+
+
+def _check_order(order: OrderRecord) -> None:
+    """
+    Decide for every pending line whether it can be supplied by the deadline.
+    Each line ends as "available", "needs_restock" or "declined" with a reason.
+    Nothing is bought here. Uses get_cash_balance, get_stock_level (via
+    _current_stock) and get_supplier_delivery_date.
+    """
+    date, deadline = order.request_date, order.delivery_deadline
+    cash = get_cash_balance(date)
+    committed_cost = 0.0
+    reserved: dict[str, int] = {}   # units already promised to earlier lines of this order
+
+    for line in order.lines_with("pending"):
+        item_name = resolve_catalog_item(line.description)
+        if item_name is None:
+            line.decline(_not_offered_reason(line))
+            continue
+        line.item_name = item_name
+        line.substitution_note = _substitution_note(line.description, item_name)
+
+        units, conversion_note, clarification = _convert_to_catalog_units(line, item_name)
+        if clarification:
+            line.decline(clarification, status="needs_clarification")
+            continue
+        line.units_requested, line.conversion_note = units, conversion_note
+
+        stock = _current_stock(item_name, date) - reserved.get(item_name, 0)
+        if stock >= units:
+            arrival = max(date, RESTOCK_ARRIVALS.get(item_name, date))
+            if deadline and arrival > deadline:
+                line.decline(_late_reason(deadline))
+                continue
+            reserved[item_name] = reserved.get(item_name, 0) + units
+            line.status, line.expected_delivery_date = "available", arrival
+            continue
+
+        # Not enough on hand: order the shortfall plus safety stock, or the bare
+        # shortfall if the larger order would arrive after the deadline.
+        shortfall = units - stock
+        for reorder_quantity in (shortfall + _min_stock_level(item_name), shortfall):
+            arrival = get_supplier_delivery_date(date, reorder_quantity)
+            if deadline is None or arrival <= deadline:
+                break
+        else:
+            line.decline(_late_reason(deadline))
+            continue
+
+        cost = round(reorder_quantity * CATALOG[item_name]["unit_price"] * SUPPLIER_COST_RATIO, 2)
+        if committed_cost + cost > cash - MIN_CASH_RESERVE:
+            line.decline(UNAVAILABLE_REASON)
+            continue
+        committed_cost += cost
+        reserved[item_name] = reserved.get(item_name, 0) + units
+        line.status, line.reorder_quantity, line.expected_delivery_date = (
+            "needs_restock", reorder_quantity, arrival)
+
+
+def _restock_line(order: OrderRecord, line: OrderLine) -> dict:
+    """Place the supplier order for one "needs_restock" line; the line then becomes available."""
+    result = _place_restock_order(line.item_name, line.reorder_quantity, order.request_date)
+    if result["status"] == "ordered":
+        line.status, line.expected_delivery_date = "available", result["expected_delivery_date"]
+    else:
+        line.decline(UNAVAILABLE_REASON)
+    return result
+
+
+def _complete_sale(order: OrderRecord) -> None:
+    """
+    Sell every available line: re-verify stock, price the order once with the volume
+    discount, write one 'sales' transaction per line and issue the order reference.
+    Idempotent: an order that already has a reference is never sold twice.
+    """
+    if order.order_reference:
         return
-    entry = REQUEST_LOG.setdefault(
-        request_id, {"unavailable": [], "available": [], "sold": [], "total": 0.0,
-                     "order_reference": None})
-    if event == "available":
-        if payload["item_name"] not in [l["item_name"] for l in entry["available"]]:
-            entry["available"].append(payload)
-    elif event == "unavailable":
-        if payload["requested_as"] not in [l["requested_as"] for l in entry["unavailable"]]:
-            entry["unavailable"].append(payload)
-    elif event == "sold":
-        entry["sold"].extend(payload["lines"])
-        entry["total"] += payload["total"]
-        entry["order_reference"] = payload["order_reference"]
+    date, deadline = order.request_date, order.delivery_deadline
+
+    reserved: dict[str, int] = {}
+    sellable: list[OrderLine] = []
+    for line in order.lines_with("available"):
+        if _current_stock(line.item_name, date) - reserved.get(line.item_name, 0) < line.units_requested:
+            line.decline(UNAVAILABLE_REASON)
+        elif deadline and (line.expected_delivery_date or date) > deadline:
+            line.decline(_late_reason(deadline))
+        else:
+            reserved[line.item_name] = reserved.get(line.item_name, 0) + line.units_requested
+            sellable.append(line)
+    if not sellable:
+        return
+
+    priced = _price_lines([(line.item_name, line.units_requested) for line in sellable])
+    for line, price in zip(sellable, priced["lines"]):
+        line.unit_price = price["unit_price"]
+        line.list_total = price["line_total_before_discount"]
+        line.line_total = price["line_total"]
+        create_transaction(line.item_name, "sales", line.units_requested, line.line_total, date)
+        line.status = "sold"
+
+    # Unique per request. (The starter's transaction id is not used: it comes from
+    # last_insert_rowid() on a different connection and can repeat.)
+    order.order_reference = f"BC-{date.replace('-', '')}-{order.request_id:03d}"
+    order.discount_rate = priced["discount_rate"]
+    order.subtotal = priced["subtotal"]
+    order.discount_amount = priced["discount_amount"]
+    order.total = priced["total"]
+    order.pricing_explanation = priced["pricing_explanation"]
+    order.delivery_date = max(line.expected_delivery_date or date for line in sellable)
+
+
+def _ensure_order_processed(order: OrderRecord) -> bool:
+    """
+    Safety net used after the agents have finished: carry any unfinished step through
+    with the same functions the tools call. Returns True if it had to act.
+    """
+    acted = False
+    if order.lines_with("pending"):
+        _check_order(order)
+        acted = True
+    for line in order.lines_with("needs_restock"):
+        _restock_line(order, line)
+        acted = True
+    if order.lines_with("available"):
+        _complete_sale(order)
+        acted = True
+    if acted:
+        order.completed_by = "safety_net"
+    return acted
 
 
 # --------------------------------------------------------------------------
@@ -925,101 +1403,67 @@ def _record(event: str, payload: Any) -> None:
 # --------------------------------------------------------------------------
 
 @tool
-def check_inventory_for_order(items_json: str, request_date: str, delivery_deadline: str = "") -> dict:
+def check_inventory_for_order() -> dict:
     """
-    Check, line by line, whether a customer's order can be supplied by the deadline.
-    This is read-only: it does not buy anything.
+    Check, line by line, whether the customer's current order can be supplied by the
+    delivery deadline. This is read-only: it does not buy anything. The order lines
+    were recorded by the system from the customer's message, so no arguments are needed.
 
-    For every line it reports one status: "in_stock" (enough stock now),
-    "needs_restock" (a supplier order placed today arrives before the deadline),
-    "cannot_meet_deadline" (the supplier would arrive too late),
-    "insufficient_funds" (the restock would break our cash reserve) or
-    "not_offered" (we do not sell this product).
-
-    Args:
-        items_json: JSON list of order lines, e.g. '[{"item": "A4 glossy paper", "quantity": 200}]'.
-        request_date: Date of the customer request, YYYY-MM-DD.
-        delivery_deadline: Date the customer needs the goods by, YYYY-MM-DD ("" if none).
+    Each line gets one status: "available" (can be supplied), "needs_restock" (can be
+    supplied once restock_item has been called for that line_number) or "declined"
+    (cannot be supplied; the reason is written for the customer).
 
     Returns:
-        A dict with one entry per line (canonical item_name, status, reorder_quantity
-        and expected_delivery_date when a restock is needed).
+        A dict with the delivery deadline and one entry per line (line_no, you_asked_for,
+        catalogue_item, status, reason, expected_delivery_date). If no line can be
+        supplied it also contains customer_summary, the finished text for the customer.
     """
-    date = _to_iso_date(request_date)
-    deadline = _optional_date(delivery_deadline)
-    cash = get_cash_balance(date)
-    committed_cost = 0.0
+    order = _active_order()
+    _check_order(order)
     report = []
-
-    for line in _parse_order_lines(items_json):
-        item_name = resolve_catalog_item(line["requested_as"])
-        entry = {"requested_as": line["requested_as"], "quantity": line["quantity"]}
-
-        if item_name is None:
-            entry.update(status="not_offered",
-                         reason="This product is not part of our catalogue.")
-            _record("unavailable", entry.copy())
-            report.append(entry)
-            continue
-
-        stock = _current_stock(item_name, date)
-        entry.update(item_name=item_name)
-
-        if stock >= line["quantity"]:
-            entry.update(status="in_stock", expected_delivery_date=date)
-            _record("available", {"item_name": item_name, "quantity": line["quantity"]})
-            report.append(entry)
-            continue
-
-        shortfall = line["quantity"] - stock
-        # Prefer to order the shortfall plus safety stock; fall back to the bare
-        # shortfall if the larger order would arrive after the deadline.
-        for reorder_quantity in (shortfall + _min_stock_level(item_name), shortfall):
-            arrival = get_supplier_delivery_date(date, reorder_quantity)
-            if deadline is None or arrival <= deadline:
-                break
-        else:
-            entry.update(status="cannot_meet_deadline", expected_delivery_date=arrival,
-                         reason=f"We could not deliver this item by {deadline}.")
-            _record("unavailable", entry.copy())
-            report.append(entry)
-            continue
-
-        cost = round(reorder_quantity * CATALOG[item_name]["unit_price"] * SUPPLIER_COST_RATIO, 2)
-        if committed_cost + cost > cash - MIN_CASH_RESERVE:
-            entry.update(status="insufficient_funds",
-                         reason="This item is not available in the quantity requested.")
-            _record("unavailable", entry.copy())
-        else:
-            committed_cost += cost
-            entry.update(status="needs_restock", reorder_quantity=reorder_quantity,
-                         expected_delivery_date=arrival)
-            _record("available", {"item_name": item_name, "quantity": line["quantity"]})
+    for line in order.lines:
+        entry = {"line_no": line.line_no, "you_asked_for": line.original_text,
+                 "status": {"declined": "declined", "needs_clarification": "declined",
+                            "sold": "available"}.get(line.status, line.status)}
+        if line.item_name:
+            entry["catalogue_item"] = line.item_name
+        if line.reason:
+            entry["reason"] = line.reason
+        if line.expected_delivery_date:
+            entry["expected_delivery_date"] = line.expected_delivery_date
         report.append(entry)
-
-    return {"request_date": date, "delivery_deadline": deadline, "lines": report}
+    result = {"delivery_deadline": order.delivery_deadline, "lines": report}
+    if not order.lines_with("available", "needs_restock", "sold"):
+        result["customer_summary"] = render_order_summary(order)
+    return result
 
 
 @tool
-def restock_item(item_description: str, quantity: int, request_date: str) -> dict:
+def restock_item(line_number: int) -> dict:
     """
-    Place a supplier order (stock_orders transaction) to replenish one item.
-    Call it only for lines that check_inventory_for_order marked "needs_restock",
-    using that line's reorder_quantity.
+    Place a supplier order (stock_orders transaction) so that one order line can be
+    supplied. Call it only for lines that check_inventory_for_order marked "needs_restock".
+    The quantity to order is decided by the system from the order record.
 
     Args:
-        item_description: The item name (the canonical item_name from the check is best).
-        quantity: Number of units to order from the supplier.
-        request_date: Date the order is placed, YYYY-MM-DD.
+        line_number: The line_no of the order line to restock, as listed by check_inventory_for_order.
 
     Returns:
-        A dict with status "ordered" (plus expected_delivery_date and transaction_id),
-        "insufficient_funds" or "not_offered".
+        A dict with the new status of the line ("available" or "declined"), its reason if
+        declined, and the expected delivery date.
     """
-    item_name = resolve_catalog_item(item_description)
-    if item_name is None:
-        return {"status": "not_offered", "item_description": item_description}
-    return _place_restock_order(item_name, int(quantity), _to_iso_date(request_date))
+    order = _active_order()
+    line = next((l for l in order.lines if l.line_no == int(line_number)), None)
+    if line is None or line.status != "needs_restock":
+        return {"line_no": line_number, "status": line.status if line else "unknown_line",
+                "message": "Nothing to restock for this line."}
+    _restock_line(order, line)
+    result = {"line_no": line.line_no, "status": "available" if line.status == "available" else "declined"}
+    if line.reason:
+        result["reason"] = line.reason
+    if line.expected_delivery_date:
+        result["expected_delivery_date"] = line.expected_delivery_date
+    return result
 
 
 @tool
@@ -1050,13 +1494,18 @@ def reorder_low_stock(as_of_date: str) -> dict:
     Replenishment check: for every stocked item below its minimum stock level,
     order enough units to get back to twice the minimum (subject to the cash reserve).
 
+    While a customer request is being handled the check is always dated on that
+    request's date (taken from the order record, not from the argument), so supplier
+    orders are never booked on a delivery deadline or any other date.
+
     Args:
-        as_of_date: Date of the check, YYYY-MM-DD.
+        as_of_date: Date of the check, YYYY-MM-DD (used only outside a customer request).
 
     Returns:
         A dict listing the supplier orders that were placed and those skipped.
     """
-    date = _to_iso_date(as_of_date)
+    active = ORDERS.get(CURRENT_REQUEST["id"])
+    date = active.request_date if active else _to_iso_date(as_of_date)
     inventory_items = pd.read_sql("SELECT item_name, min_stock_level FROM inventory", db_engine)
     placed, skipped = [], []
     for _, row in inventory_items.iterrows():
@@ -1094,31 +1543,34 @@ def find_similar_past_quotes(search_terms: list[str]) -> list:
 
 
 @tool
-def calculate_quote(items_json: str, request_date: str) -> dict:
+def calculate_quote() -> dict:
     """
-    Price an order with catalogue prices and the volume discount.
-    Only quote lines that the inventory agent reported as available.
-
-    Args:
-        items_json: JSON list of order lines, e.g. '[{"item": "Cardstock", "quantity": 100}]'.
-        request_date: Date of the customer request, YYYY-MM-DD.
+    Price the available lines of the customer's current order with catalogue prices and
+    the volume discount. This is a preview: nothing is booked. The lines come from the
+    order record, so no arguments are needed.
 
     Returns:
-        A dict with the priced lines, discount_rate, total and a customer-friendly
-        pricing_explanation. Lines that are not in the catalogue are listed separately.
+        A dict with the priced lines (line_no, you_asked_for, catalogue_item, units,
+        unit_price, line_total_before_discount), subtotal, discount_rate, discount_amount,
+        total and a customer-friendly pricing_explanation.
     """
-    _to_iso_date(request_date)
-    merged: dict[str, int] = {}
-    not_offered = []
-    for line in _parse_order_lines(items_json):
-        item_name = resolve_catalog_item(line["requested_as"])
-        if item_name is None:
-            not_offered.append(line["requested_as"])
-        else:
-            merged[item_name] = merged.get(item_name, 0) + line["quantity"]
-    quote = _price_lines(list(merged.items()))
-    quote["not_offered"] = not_offered
-    return quote
+    order = _active_order()
+    lines = order.lines_with("available")
+    if not lines:
+        return {"status": "nothing_to_quote",
+                "message": "No line of this order is available to be quoted."}
+    priced = _price_lines([(line.item_name, line.units_requested) for line in lines])
+    return {
+        "status": "quoted",
+        "lines": [{"line_no": line.line_no, "you_asked_for": line.original_text,
+                   "catalogue_item": line.item_name, "units": line.units_requested,
+                   "unit_price": price["unit_price"],
+                   "line_total_before_discount": price["line_total_before_discount"]}
+                  for line, price in zip(lines, priced["lines"])],
+        "subtotal": priced["subtotal"], "discount_rate": priced["discount_rate"],
+        "discount_amount": priced["discount_amount"], "total": priced["total"],
+        "pricing_explanation": priced["pricing_explanation"],
+    }
 
 
 # --------------------------------------------------------------------------
@@ -1126,68 +1578,32 @@ def calculate_quote(items_json: str, request_date: str) -> dict:
 # --------------------------------------------------------------------------
 
 @tool
-def finalize_sale(items_json: str, request_date: str, delivery_deadline: str = "") -> dict:
+def finalize_sale() -> dict:
     """
-    Complete the sale: re-verify stock for each line, price the order and record one
-    'sales' transaction per line (this is what changes the cash balance).
-    Lines without enough stock are not sold and are reported back with a reason.
-
-    Args:
-        items_json: JSON list of the order lines to sell, e.g. '[{"item": "Cardstock", "quantity": 100}]'.
-        request_date: Date of the sale, YYYY-MM-DD.
-        delivery_deadline: Date the customer needs the goods by, YYYY-MM-DD ("" if none).
+    Complete the sale of the customer's current order: re-verify stock for each
+    available line, price the order and record one 'sales' transaction per line (this is
+    what changes the cash balance). Calling it twice never sells twice.
+    The lines come from the order record, so no arguments are needed.
 
     Returns:
-        A dict with status "completed" or "nothing_sold", the order_reference, the sold
-        lines with prices, the total charged, the delivery date and any lines not sold.
+        A dict with status "completed" or "nothing_sold", the order_reference, the
+        total_charged and customer_summary: the finished, itemised text for the customer
+        covering every line of the request (confirmed lines with prices, and declined
+        lines with reasons).
     """
-    date = _to_iso_date(request_date)
-    deadline = _optional_date(delivery_deadline)
-
-    sellable: dict[str, int] = {}
-    not_sold = []
-    for line in _parse_order_lines(items_json):
-        item_name = resolve_catalog_item(line["requested_as"])
-        if item_name is None:
-            not_sold.append({"requested_as": line["requested_as"],
-                             "reason": "This product is not part of our catalogue."})
-            continue
-        wanted = sellable.get(item_name, 0) + line["quantity"]
-        if _current_stock(item_name, date) < wanted:
-            not_sold.append({"requested_as": line["requested_as"],
-                             "reason": "This item is not available in the quantity requested."})
-            continue
-        sellable[item_name] = wanted
-
-    if not sellable:
-        return {"status": "nothing_sold", "lines_not_sold": not_sold}
-
-    # Goods that were just restocked can only ship once the supplier delivers.
-    delivery_date = max([date] + [RESTOCK_ARRIVALS[name] for name in sellable
-                                  if name in RESTOCK_ARRIVALS and RESTOCK_ARRIVALS[name] >= date])
-    if deadline and delivery_date > deadline:
-        return {"status": "nothing_sold",
-                "lines_not_sold": [{"requested_as": name,
-                                    "reason": f"We could not deliver this item by {deadline}."}
-                                   for name in sellable]}
-
-    priced = _price_lines(list(sellable.items()))
-    transaction_ids = [
-        create_transaction(line["item_name"], "sales", line["quantity"], line["line_total"], date)
-        for line in priced["lines"]
-    ]
-    order_reference = f"BC-{date.replace('-', '')}-{transaction_ids[0]}"
-    result = {
-        "status": "completed", "order_reference": order_reference,
-        "lines_sold": priced["lines"], "discount_rate": priced["discount_rate"],
-        "pricing_explanation": priced["pricing_explanation"],
-        "total_charged": priced["total"], "ready_to_ship_on": delivery_date,
-        "delivery_date": deadline or delivery_date,
-        "lines_not_sold": not_sold,
+    order = _active_order()
+    waiting = order.lines_with("pending", "needs_restock")
+    if waiting:
+        return {"status": "not_ready",
+                "message": f"Lines {[l.line_no for l in waiting]} still need the inventory check "
+                           "or restock step before the sale can be finalised."}
+    _complete_sale(order)
+    return {
+        "status": "completed" if order.order_reference else "nothing_sold",
+        "order_reference": order.order_reference,
+        "total_charged": order.total,
+        "customer_summary": render_order_summary(order),
     }
-    _record("sold", {"lines": priced["lines"], "total": priced["total"],
-                     "order_reference": order_reference})
-    return result
 
 
 @tool
@@ -1263,24 +1679,24 @@ def get_transaction_overview(as_of_date: str) -> dict:
     }
 
 
+def request_status(order: Optional[OrderRecord]) -> str:
+    """Classify an order as fulfilled / partially_fulfilled / not_fulfilled."""
+    if order is None or not order.lines_with("sold"):
+        return "not_fulfilled"
+    return "fulfilled" if all(line.status == "sold" for line in order.lines) else "partially_fulfilled"
+
+
 def summarize_request_log() -> dict:
-    """Aggregate REQUEST_LOG into outcome counts (used by a tool and the harness)."""
+    """Aggregate the order ledgers into outcome counts (used by a tool and the harness)."""
     outcomes = {"fulfilled": 0, "partially_fulfilled": 0, "not_fulfilled": 0}
     reasons: dict[str, int] = {}
     revenue = 0.0
-    for entry in REQUEST_LOG.values():
-        outcomes[request_status(entry)] += 1
-        revenue += entry["total"]
-        for line in entry["unavailable"]:
-            reasons[line["reason"]] = reasons.get(line["reason"], 0) + 1
+    for order in ORDERS.values():
+        outcomes[request_status(order)] += 1
+        revenue += order.total
+        for line in order.lines_with("declined", "needs_clarification"):
+            reasons[line.reason] = reasons.get(line.reason, 0) + 1
     return {"requests": outcomes, "unavailable_reasons": reasons, "revenue": round(revenue, 2)}
-
-
-def request_status(entry: Optional[dict]) -> str:
-    """Classify a REQUEST_LOG entry as fulfilled / partially_fulfilled / not_fulfilled."""
-    if not entry or not entry["sold"]:
-        return "not_fulfilled"
-    return "partially_fulfilled" if entry["unavailable"] else "fulfilled"
 
 
 # --------------------------------------------------------------------------
@@ -1290,32 +1706,34 @@ def request_status(entry: Optional[dict]) -> str:
 INVENTORY_INSTRUCTIONS = """
 You are the Inventory Agent of Beaver's Choice Paper Company. You own stock levels and
 supplier orders - nothing else (no prices, no sales).
+The customer's order lines are already recorded by the system and your tools work on the
+order being handled, so you never type item names or quantities.
 
 When asked to check an order:
-1. Call check_inventory_for_order ONCE with all lines, the request date and the deadline.
-2. For every line whose status is "needs_restock", call restock_item with the item_name and
-   that line's reorder_quantity (and the request date). Never restock other lines.
-3. Report back to the manager, for each line: the requested wording, the exact item_name,
-   the quantity, and ONE final status - "available" (with expected delivery date) or
-   "unavailable" (with the reason). Finish with a list "AVAILABLE LINES" as JSON in the same
-   format as the input. Do not mention stock counts, supplier orders or restocking in the
-   report: the manager only needs to know what can be delivered.
-When asked for a replenishment check, call reorder_low_stock and summarise the result.
+1. Call check_inventory_for_order ONCE.
+2. For every line whose status is "needs_restock", call restock_item with that line_no.
+   Never restock other lines.
+3. Report back to the manager for EVERY line: its line_no, you_asked_for (copied exactly),
+   and ONE final status - "available" (with expected delivery date) or "declined" (with the
+   reason copied exactly from the tool). If the tool returned customer_summary, copy it
+   word for word. Do not mention stock counts, supplier orders or restocking.
+When asked for a replenishment check, call reorder_low_stock with the request date and
+summarise the result.
 When asked about stock levels, use get_inventory_snapshot.
-Use only the item names the tools return. Do not guess.
 """
 
 QUOTING_INSTRUCTIONS = """
 You are the Quoting Agent of Beaver's Choice Paper Company. You only produce prices.
+The order lines are recorded by the system; you never type quantities.
 
 When asked to quote an order:
 1. Call find_similar_past_quotes with one to three keywords (e.g. an item and the event type)
    to see how similar orders were priced before.
-2. Call calculate_quote ONCE with the available lines and the request date. Use its prices
-   exactly; never invent or change a price.
-3. Report: each line (item, quantity, unit price, line total), the discount and why it
-   applies, and the total. Mention past quotes only as general background, never quote
-   another customer's details.
+2. Call calculate_quote ONCE. Use its numbers exactly; never invent or change a price.
+3. Report every line (line_no, you_asked_for, units, unit price, line total before
+   discount), then the subtotal, the discount and why it applies, and the total, all copied
+   from the tool. Mention past quotes only as general background, never another customer's
+   details.
 """
 
 SALES_INSTRUCTIONS = """
@@ -1323,11 +1741,11 @@ You are the Sales Agent of Beaver's Choice Paper Company. You finalise orders in
 database - you do not set prices and you do not manage stock.
 
 When asked to finalise an order:
-1. Call finalize_sale ONCE with the available lines, the request date and the deadline.
+1. Call finalize_sale ONCE. (If it answers "not_ready", say which step is missing.)
 2. Call get_financial_summary once with the request date to confirm the sale was booked.
-3. Report to the manager: the order_reference, every line sold with its line total, the
-   discount, the total charged, the delivery date, and any line that could not be sold with
-   its reason. Do not report cash or inventory figures (they are internal).
+3. Report to the manager: the status, then customer_summary copied WORD FOR WORD - it is
+   the finished customer text for every line of the request. Do not report cash or
+   inventory figures (they are internal).
 """
 
 ADVISOR_INSTRUCTIONS = """
@@ -1339,41 +1757,38 @@ or fewer concrete, evidence-based recommendations to improve efficiency and reve
 """
 
 ORCHESTRATOR_INSTRUCTIONS = """
-You are the Orchestrator of the Beaver's Choice Paper Company sales desk. Customers send a
-text request that ends with "(Date of request: YYYY-MM-DD)". You coordinate three team
+You are the Orchestrator of the Beaver's Choice Paper Company sales desk. Each customer
+message is followed by an "Order desk record": the request date, the delivery deadline and
+the numbered order lines, read from the message by the system. Do not change it - the team's
+tools work on that record, so nobody passes quantities around. You coordinate three team
 members and then write the reply to the customer:
   - inventory_agent: checks stock and delivery feasibility, restocks, replenishes.
-  - quoting_agent:   prices the lines (catalogue prices + volume discount).
-  - sales_agent:     records the sale in the database.
+  - quoting_agent:   prices the available lines (catalogue prices + volume discount).
+  - sales_agent:     records the sale and returns the finished order summary.
 
 Workflow for every request - follow the order, one delegation at a time:
-1. Extract every requested line (the customer's own wording for the product + the number
-   asked for), the delivery deadline as YYYY-MM-DD (empty if none) and the request date.
-   Build a JSON list like [{"item": "A4 glossy paper", "quantity": 200}].
-   Use the number exactly as written (a "ream", "roll" or "packet" counts as one unit).
-2. Ask inventory_agent to check and restock. Give it the JSON, the request date and the deadline.
-3. Look at its answer. An order where only SOME lines are available is normal: you MUST
-   continue with the available lines and tell the customer about the others at the end.
-   Only if NO line at all is available skip to step 6.
-4. Ask quoting_agent to quote ONLY the available lines (use the same JSON entries).
-5. Ask sales_agent to finalise ONLY the available lines, then ask inventory_agent for a
-   replenishment check on the request date.
-6. Call final_answer with the customer reply.
-   Never finish after step 3 when at least one line is available.
+1. Ask inventory_agent to check the order and restock what is needed. Tell it the request date.
+2. Read its answer. An order where only SOME lines are available is normal: you MUST
+   continue with the available lines. Only if NO line at all is available skip to step 5
+   (its answer then contains the finished summary).
+3. Ask quoting_agent to quote the order.
+4. Ask sales_agent to finalise the order and give you the order summary, then ask
+   inventory_agent for a replenishment check on the request date.
+5. Call final_answer with the customer reply.
+   Never finish after step 2 when at least one line is available.
 
 Customer reply rules:
- - Polite, plain text, signed "Beaver's Choice Paper Company". No placeholders.
- - If the sale was completed: give the order reference, an itemised list (quantity, unit
-   price, line total), the discount and the reason for it, the total, and the delivery date.
- - For every line that cannot be supplied say so and give the reason in customer terms
-   (not part of our catalogue, or cannot be delivered by the requested date) and
-   invite them to contact us about alternatives.
- - If nothing could be supplied, explain why and do not mention an order reference.
+ - Plain text, polite, signed "Beaver's Choice Paper Company". No placeholders.
+ - Write: a greeting, one sentence of thanks, then the ORDER SUMMARY exactly as the sales
+   agent (or the inventory agent, when nothing was available) gave it - copy it word for
+   word, do not retype or reformat the numbers - then one or two closing sentences.
+ - The summary already lists EVERY line the customer asked for, with its outcome. Never
+   leave a requested line out, never change a quantity, unit or amount, never add prices,
+   percentages or totals of your own.
+ - Do not offer or promise anything that is not in the summary.
  - NEVER reveal internal information: supplier prices, costs, margins, stock or restock
    details, cash, statuses such as "needs restock", internal tool or error messages, or the
-   names of your team members. Only say what is delivered, when, at what price, and what
-   cannot be supplied and why.
- - Do not describe a line as deliverable unless it was part of the completed sale.
+   names of your team members.
 """
 
 
@@ -1396,19 +1811,21 @@ def build_agent_team() -> dict[str, ToolCallingAgent]:
     inventory_agent = make_agent(
         "inventory_agent",
         "Checks stock for each order line, decides what must be reordered, places supplier "
-        "orders and runs replenishment checks. Input: JSON order lines, request date, deadline.",
+        "orders and runs replenishment checks. Works on the order record of the current "
+        "request; tell it the request date.",
         INVENTORY_INSTRUCTIONS,
         [check_inventory_for_order, restock_item, get_inventory_snapshot, reorder_low_stock])
     quoting_agent = make_agent(
         "quoting_agent",
         "Prices available order lines using catalogue prices, volume discounts and past "
-        "quotes. Input: JSON order lines and the request date.",
+        "quotes. Works on the order record of the current request; no input needed.",
         QUOTING_INSTRUCTIONS,
         [find_similar_past_quotes, calculate_quote])
     sales_agent = make_agent(
         "sales_agent",
         "Finalises a sale: verifies stock, records the sales transactions and confirms the "
-        "booking. Input: JSON order lines, request date, deadline.",
+        "booking, and returns the finished order summary. Works on the order record of the "
+        "current request; tell it the request date.",
         SALES_INSTRUCTIONS,
         [finalize_sale, get_financial_summary])
     advisor_agent = make_agent(
@@ -1449,41 +1866,87 @@ def make_customer_safe(reply: str) -> str:
 MAX_SUPERVISOR_RETRIES = 1
 
 
-def _stopped_early(request_id: int) -> Optional[list]:
-    """Lines reported available whose sale was never finalised (None if all is well)."""
-    entry = REQUEST_LOG.get(request_id)
-    if entry and entry["available"] and not entry["sold"]:
-        return entry["available"]
-    return None
+def _unfinished_lines(order: OrderRecord) -> list[OrderLine]:
+    """Lines that never reached a final outcome (the agents stopped part-way)."""
+    return order.lines_with("pending", "needs_restock", "available")
 
 
-def handle_customer_request(orchestrator: ToolCallingAgent, request_text: str, request_id: int) -> str:
+def _build_agent_prompt(order: OrderRecord) -> str:
+    """The customer's message followed by the verified order desk record."""
+    record_lines = "\n".join(f"  line {line.line_no}: {line.original_text}" for line in order.lines)
+    return (
+        f"{order.request_text}\n\n"
+        "[Order desk record - read from the message by the system, do not change it]\n"
+        f"Request date: {order.request_date}\n"
+        f"Delivery deadline: {order.delivery_deadline or 'none given'}\n"
+        f"Order lines:\n{record_lines}"
+    )
+
+
+def handle_customer_request(orchestrator: ToolCallingAgent, customer_message: str,
+                            request_id: int, request_date: str) -> str:
     """
     Run one request through the multi-agent system and return the customer reply.
 
-    A small supervisor loop guards the workflow: if the orchestrator answered the
-    customer after the inventory check without quoting and selling the available
-    lines, the request is run again once with a reminder.
+    1. The message is read into an order ledger (every line keeps its original wording,
+       quantity and unit).
+    2. The orchestrator and its team process it. If they stop part-way (for example
+       answering after the inventory check without selling), the request is re-run once
+       with a reminder; anything still unfinished is carried through by the same
+       functions the tools use (the "safety net").
+    3. The reply is checked against the ledger by validate_customer_reply. If it does not
+       match what was executed, the orchestrator gets one chance to correct it; if it
+       still does not match, the reply is written from the recorded results instead.
     """
     CURRENT_REQUEST["id"] = request_id
-    prompt = request_text
-    reply = FALLBACK_REPLY
-    for _ in range(MAX_SUPERVISOR_RETRIES + 1):
-        try:
+    order = parse_customer_request(customer_message, request_id, request_date)
+    ORDERS[request_id] = order
+    if not order.lines:
+        order.reply_source = "order_records"
+        return NO_LINES_REPLY
+
+    prompt = _build_agent_prompt(order)
+    reply = ""
+    try:
+        for _ in range(MAX_SUPERVISOR_RETRIES + 1):
             reply = make_customer_safe(str(orchestrator.run(prompt)))
-        except Exception as error:  # keep the batch running; never leak the error
-            print(f"  [internal] request {request_id} failed: {error}")
-            return FALLBACK_REPLY
-        unfinished = _stopped_early(request_id)
-        if not unfinished:
-            break
-        print(f"  [supervisor] request {request_id}: sale not finalised, retrying")
-        prompt = (
-            f"{request_text}\n\n[Supervisor note: the inventory check already found these lines "
-            f"available: {json.dumps(unfinished)}. Do not stop after the inventory check: "
-            "ask the quoting agent to quote them, then the sales agent to finalise them, "
-            "then reply to the customer.]"
-        )
+            unfinished = _unfinished_lines(order)
+            if not unfinished:
+                break
+            print(f"  [supervisor] request {request_id}: lines {[l.line_no for l in unfinished]} "
+                  "have no final outcome, retrying")
+            prompt = (
+                f"{_build_agent_prompt(order)}\n\n[Supervisor note: lines "
+                f"{[l.line_no for l in unfinished]} have not been completed. Do not stop after the "
+                "inventory check: ask the quoting agent to quote the available lines, then the "
+                "sales agent to finalise the order, then reply to the customer.]")
+    except Exception as error:  # keep the batch running; never leak the error
+        print(f"  [internal] request {request_id}: agent run failed: {error}")
+        reply = ""
+
+    if _ensure_order_processed(order):
+        print(f"  [supervisor] request {request_id}: unfinished steps completed by the safety net")
+        reply = ""   # anything the agents wrote predates the final outcome
+
+    problems = validate_customer_reply(reply, order) if reply else ["no reply from the agents"]
+    order.reply_source = "agents"
+    if problems and reply:
+        print(f"  [validation] request {request_id}: {problems}; asking for a corrected reply")
+        try:
+            reply = make_customer_safe(str(orchestrator.run(
+                "[Supervisor note: your reply does not match the order records: "
+                + "; ".join(problems)
+                + ". Write the reply again: copy the order summary word for word and add nothing "
+                "to it.]", reset=False)))
+            problems = validate_customer_reply(reply, order)
+            order.reply_source = "agents_after_feedback"
+        except Exception as error:
+            print(f"  [internal] request {request_id}: correction failed: {error}")
+            problems = ["correction failed"]
+    if problems:
+        print(f"  [validation] request {request_id}: reply written from the order records ({problems})")
+        order.reply_source = "order_records"
+        reply = render_customer_reply(order)
     return reply
 
 
@@ -1513,7 +1976,7 @@ def run_test_scenarios():
     current_inventory = report["inventory_value"]
 
     team = build_agent_team()
-    REQUEST_LOG.clear()
+    ORDERS.clear()
     RESTOCK_ARRIVALS.clear()
 
     results = []
@@ -1526,21 +1989,21 @@ def run_test_scenarios():
         print(f"Cash Balance: ${current_cash:.2f}")
         print(f"Inventory Value: ${current_inventory:.2f}")
 
-        # Process request
-        request_with_date = f"{row['request']} (Date of request: {request_date})"
-
-        response = handle_customer_request(team["orchestrator"], request_with_date, idx + 1)
+        # Process request (the date is passed separately so the customer's own text is kept intact)
+        response = handle_customer_request(team["orchestrator"], row["request"], idx + 1, request_date)
 
         # Update state
         report = generate_financial_report(request_date)
         current_cash = report["cash_balance"]
         current_inventory = report["inventory_value"]
 
-        entry = REQUEST_LOG.get(idx + 1)
-        status = request_status(entry)
+        order = ORDERS[idx + 1]
+        status = request_status(order)
         notes = "; ".join(
-            f"{line['requested_as']}: {line['reason']}" for line in (entry or {}).get("unavailable", [])
+            f"{line.original_text}: {line.reason}"
+            for line in order.lines_with("declined", "needs_clarification")
         )
+        line_outcomes = "; ".join(f"{line.line_no}={line.status}" for line in order.lines)
 
         print(f"Response: {response}")
         print(f"Outcome: {status}")
@@ -1554,7 +2017,9 @@ def run_test_scenarios():
                 "cash_balance": current_cash,
                 "inventory_value": current_inventory,
                 "order_status": status,
+                "line_outcomes": line_outcomes,
                 "unfulfilled_items": notes,
+                "reply_source": order.reply_source,
                 "response": response,
             }
         )

@@ -1,331 +1,456 @@
-request_id,request_date,cash_balance,inventory_value,order_status,unfulfilled_items,response
-1,2025-04-01,45124.7,4875.3,fulfilled,,"Dear Customer,
+request_id,request_date,cash_balance,inventory_value,order_status,line_outcomes,unfulfilled_items,reply_source,response
+1,2025-04-01,45124.7,4875.3,fulfilled,1=sold; 2=sold; 3=sold,,order_records,"Dear Customer,
 
-Thank you for your order! We are pleased to confirm that your order has been successfully finalized with the reference number **BC-20250401-20**. Here are the details of your order:
+Thank you for your request. Here is the outcome for each item you asked for.
 
-- **A4 Glossy Paper**: 200 sheets at $0.20 each, totaling $40.00
-- **Heavy Cardstock (White)**: 100 sheets at $0.15 each, totaling $15.00
-- **Colored Paper (Assorted Colors)**: 100 sheets at $0.10 each, totaling $10.00
+Order reference: BC-20250401-001
+Delivery: by April 15, 2025
 
-**Total Amount**: $65.00
-**Delivery Date**: April 15, 2025
+Items we confirm:
+1. You asked for: 200 sheets of A4 glossy paper
+   We confirm: Glossy paper - 200 sheets x $0.20 per sheet = $40.00
+2. You asked for: 100 sheets of heavy cardstock (white)
+   We confirm: Cardstock - 100 sheets x $0.15 per sheet = $15.00
+3. You asked for: 100 sheets of colored paper (assorted colors)
+   We confirm: Colored paper - 100 sheets x $0.10 per sheet = $10.00
 
-Please note that there were no discounts applied to this order as it did not meet the threshold for volume discounts.
+Subtotal: $65.00
+Total: $65.00
+No volume discount applies: discounts start at 500 units in total and your order covers 400 units.
 
-If you have any questions or need further assistance, feel free to reach out.
+Thank you for choosing Beaver's Choice Paper Company.
 
 Best regards,
-Beaver's Choice Paper Company."
-2,2025-04-03,45138.7,4905.3,partially_fulfilled,balloons: This product is not part of our catalogue.,"Dear Customer,
+Beaver's Choice Paper Company"
+2,2025-04-03,45138.7,4905.3,partially_fulfilled,1=sold; 2=sold; 3=declined,200 balloons: This product is not part of our catalogue.,order_records,"Dear Customer,
 
-Thank you for your order! We are pleased to confirm that your order has been successfully finalized with the reference number BC-20250403-24. Here are the details of your order:
+Thank you for your request. Here is the outcome for each item you asked for.
 
-- **Colorful Poster Paper:** 500 sheets at $0.25 each, totaling $118.75 after a 5% discount.
-- **Party Streamers:** 300 rolls at $0.05 each, totaling $14.25 after a 5% discount.
+Order reference: BC-20250403-002
+Delivery: by April 15, 2025
 
-**Total Amount Due:** $133.00
-**Delivery Date:** April 15, 2025
+Items we confirm:
+1. You asked for: 500 sheets of colorful poster paper
+   We confirm: Poster paper - 500 sheets x $0.25 per sheet = $125.00
+2. You asked for: 300 roll of streamers
+   We confirm: Party streamers - 300 rolls x $0.05 per roll = $15.00
 
-Please note that we were unable to supply the balloons as they are not part of our catalogue. If you have any questions or need alternatives, feel free to contact us.
+Subtotal: $140.00
+Volume discount (5%): -$7.00
+Total: $133.00
+A 5% volume discount applies because your order covers 800 units in total.
 
-Thank you for choosing Beaver's Choice Paper Company!"
-3,2025-04-04,45216.28,4905.3,partially_fulfilled,A3 paper: This product is not part of our catalogue.,"Dear Customer,
+Items we cannot supply:
+3. You asked for: 200 balloons
+   Not supplied: This product is not part of our catalogue.
 
-Thank you for your order. We are pleased to confirm the following details:
+Only part of your request can be supplied; the reason for each remaining item is shown above. Please contact us if you would like to discuss alternatives for those items.
 
-- **Order Reference:** BC-20250404-28
-- **Items Sold:**
-  - **A4 paper:** 9,863 sheets
-    - Unit Price: $0.05
-    - Line Total After Discount: $419.18
-  - **Standard copy paper:** 600 reams
-    - Unit Price: $0.04
-    - Line Total After Discount: $20.40
-- **Discount Rate:** 15% (applied due to the total order covering 10,463 units)
-- **Total Charged:** $439.58
-- **Ready to Ship On:** 2025-04-11
-- **Delivery Date:** 2025-04-15
+Best regards,
+Beaver's Choice Paper Company"
+3,2025-04-04,46715.7,4902.45,partially_fulfilled,1=sold; 2=declined; 3=sold,"5,000 sheets of A3 paper: We do not stock A3 paper; our paper sizes are A4 and letter size.",order_records,"Dear Customer,
 
-Please note that we were unable to fulfill the request for A3 paper as it is not part of our catalogue. If you have any questions or need alternatives, feel free to contact us.
+Thank you for your request. Here is the outcome for each item you asked for.
+
+Order reference: BC-20250404-003
+Delivery: by April 15, 2025
+
+Items we confirm:
+1. You asked for: 10,000 sheets of A4 paper
+   We confirm: A4 paper - 10,000 sheets x $0.05 per sheet = $500.00
+3. You asked for: 500 reams of printer paper
+   We confirm: Standard copy paper - 500 reams = 250,000 sheets (500 sheets per ream) x $0.04 per sheet = $10,000.00
+
+Subtotal: $10,500.00
+Volume discount (15%): -$1,575.00
+Total: $8,925.00
+A 15% volume discount applies because your order covers 260,000 units in total.
+
+Items we cannot supply:
+2. You asked for: 5,000 sheets of A3 paper
+   Not supplied: We do not stock A3 paper; our paper sizes are A4 and letter size.
+
+Only part of your request can be supplied; the reason for each remaining item is shown above. Please contact us if you would like to discuss alternatives for those items.
+
+Best regards,
+Beaver's Choice Paper Company"
+4,2025-04-05,46774.02,4850.4,fulfilled,1=sold; 2=sold,,order_records,"Dear Customer,
+
+Thank you for your request. Here is the outcome for each item you asked for.
+
+Order reference: BC-20250405-004
+Delivery: by April 15, 2025
+
+Items we confirm:
+1. You asked for: 500 sheets of high-quality, recycled cardstock in various colors
+   We confirm: Cardstock - 500 sheets x $0.15 per sheet = $75.00
+   Note: closest catalogue item; we do not stock a separate 'recycled' variant.
+2. You asked for: 250 sheets of A4 size printer paper
+   We confirm: A4 paper - 250 sheets x $0.05 per sheet = $12.50
+
+Subtotal: $87.50
+Volume discount (5%): -$4.37
+Total: $83.13
+A 5% volume discount applies because your order covers 750 units in total.
+
+Thank you for choosing Beaver's Choice Paper Company.
+
+Best regards,
+Beaver's Choice Paper Company"
+5,2025-04-05,46822.02,4820.4,fulfilled,1=sold; 2=sold; 3=sold,,agents_after_feedback,"Dear Customer,
+
+Thank you for your order! Here is the order summary:
+1. 500 sheets of 8.5""x11"" colored paper at $0.10 per sheet, totaling $50.00.
+2. 300 sheets of cardstock in various colors at $0.15 per sheet, totaling $45.00.
+3. 200 rolls of decorative washi tape at $0.20 per roll, totaling $40.00.
+
+The subtotal for the order was $135.00, but a 10% volume discount of $13.50 was applied, bringing the total to $121.50. The delivery is expected by April 15, 2025.
+
+Order Reference: BC-20250405-005
 
 Thank you for choosing Beaver's Choice Paper Company."
-4,2025-04-05,45283.35,4840.75,fulfilled,,"Dear Customer,
+6,2025-04-06,46832.51999999999,4827.4,fulfilled,1=sold; 2=sold; 3=sold,,order_records,"Dear Customer,
 
-Thank you for your order! We are pleased to confirm your purchase of the following items:
+Thank you for your request. Here is the outcome for each item you asked for.
 
-- **A4 size printer paper**: 250 sheets at $0.05 each, totaling $11.88 after a 5% discount.
-- **High-quality recycled cardstock in various colors**: 500 sheets at $0.15 each, totaling $71.25 after a 5% discount.
+Order reference: BC-20250406-006
+Delivery: by April 15, 2025
 
-**Order Reference**: BC-20250405-28  
-**Total Amount Due**: $83.13  
-**Delivery Date**: April 15, 2025  
+Items we confirm:
+1. You asked for: 500 sheets of colorful construction paper
+   We confirm: Construction paper - 500 sheets x $0.07 per sheet = $35.00
+2. You asked for: 300 sheets of white printer paper
+   We confirm: Standard copy paper - 300 sheets x $0.04 per sheet = $12.00
+3. You asked for: 200 sheets of cardstock in various colors
+   We confirm: Cardstock - 200 sheets x $0.15 per sheet = $30.00
 
-Your order is ready to ship on April 11, 2025. 
-
-Thank you for choosing Beaver's Choice Paper Company!
-
-Best regards,
-Beaver's Choice Paper Company."
-5,2025-04-05,45331.35,4810.75,fulfilled,,"Dear Customer,
-
-Thank you for your order! We are pleased to confirm that your order has been successfully finalized with the reference number BC-20250405-35. Here are the details of your order:
-
-- **500 sheets of 8.5""x11"" colored paper**: $45.00 (after discount: $40.50)
-- **300 sheets of cardstock in various colors**: $45.00 (after discount: $40.50)
-- **200 rolls of decorative washi tape**: $40.00 (after discount: $36.00)
-
-**Total Amount Due**: $80.75 (after applying a 5% volume discount)
-
-Your order will be ready to ship on April 9, 2025, and is scheduled for delivery by April 15, 2025.
-
-If you have any questions or need further assistance, please feel free to reach out.
-
-Best regards,
-Beaver's Choice Paper Company."
-6,2025-04-06,45339.049999999996,4821.75,fulfilled,,"Dear Customer,
-
-Thank you for your order! We are pleased to confirm your order reference **BC-20250406-40** for the following items:
-
-- **Colorful Construction Paper**: 500 sheets at $0.07 each, totaling $31.50 after a 10% discount.
-- **White Printer Paper**: 300 sheets at $0.04 each, totaling $10.80 after a 10% discount.
-- **Cardstock in Various Colors**: 200 sheets at $0.15 each, totaling $27.00 after a 10% discount.
-
-The total for your order is **$69.30**, reflecting a 10% volume discount applied for ordering over 1000 units. Your order is scheduled to ship on **April 10, 2025**, and will be delivered by **April 15, 2025**.
-
-If you have any questions or need further assistance, please feel free to reach out.
-
-Best regards,
-Beaver's Choice Paper Company."
-7,2025-04-07,45581.649999999994,4603.75,partially_fulfilled,matte A3 paper: This product is not part of our catalogue.,"Dear Customer,
-
-Thank you for your order. We have successfully finalized your purchase of 300 poster boards (24"" x 36"") with the following details:
-
-- **Order Reference**: BC-20250407-46
-- **Quantity**: 300 poster boards
-- **Unit Price**: $1.00
-- **Line Total**: $300.00
-- **Total Amount Due**: $300.00
-- **Delivery Date**: April 15, 2025
-
-Unfortunately, we were unable to fulfill the following items:
-- **Matte A3 Paper**: 1000 sheets requested, this product is not part of our catalogue.
-
-Please feel free to reach out if you have any questions or if you would like to explore alternatives for the unavailable items.
-
-Best regards,
-Beaver's Choice Paper Company."
-8,2025-04-07,45737.45,4529.750000000001,partially_fulfilled,A5 colored paper: This product is not part of our catalogue.,"Dear Customer,
-
-Thank you for your order! We are pleased to confirm your order reference BC-20250407-24 for the following items:
-
-- **Glossy Paper**: 500 sheets at $0.20 each, totaling $90.00 after a 10% discount.
-- **Matte Paper**: 1000 sheets at $0.18 each, totaling $162.00 after a 10% discount.
-- **Recycled Paper**: 3000 sheets at $0.08 each, totaling $216.00 after a 10% discount.
-
-**Total Cost**: $468.00
-
-Your order is scheduled to ship on April 14, 2025, and will be delivered by April 15, 2025.
-
-Thank you for choosing Beaver's Choice Paper Company!
-
-Best regards,
-Beaver's Choice Paper Company."
-9,2025-04-07,45738.2,4529.750000000001,partially_fulfilled,A4 white printer paper: We could not deliver this item by 2025-04-10.; A3 glossy paper: This product is not part of our catalogue.,"Dear Customer,
-
-Thank you for your order. We have successfully finalized your purchase of 50 packets of 100% recycled kraft paper envelopes. Here are the details:
-
-- **Order Reference**: BC-20250407-52
-- **Item**: 100% recycled kraft paper envelopes
-- **Quantity**: 50 packets
-- **Unit Price**: $0.05
-- **Line Total**: $2.50
-- **Total Amount**: $2.50
-- **Delivery Date**: April 8, 2025
-
-Please note that we were unable to fulfill your request for 200 sheets of A4 white printer paper by the deadline, as it is expected to arrive on April 11, 2025. Additionally, the A3 glossy paper is not part of our catalogue.
-
-If you have any questions or need assistance with alternatives, please feel free to contact us.
-
-Best regards,
-Beaver's Choice Paper Company."
-10,2025-04-08,45805.95,4484.750000000001,fulfilled,,"Dear Customer,
-
-Thank you for your order! We are pleased to confirm your purchase of the following items:
-
-- **300 sheets of Sturdy Cardstock** at $0.15 each, totaling $42.75 after a 5% discount.
-- **500 sheets of High-Quality Glossy Paper** at $0.20 each, totaling $95.00 after a 5% discount.
-
-**Total Amount Due:** $137.75
-**Order Reference:** BC-20250408-52
-**Ready to Ship On:** April 12, 2025
-**Delivery Date:** April 15, 2025
-
-Thank you for choosing Beaver's Choice Paper Company. If you have any questions or need further assistance, please feel free to reach out.
-
-Best regards,
-Beaver's Choice Paper Company."
-11,2025-04-08,45780.42999999999,4544.35,partially_fulfilled,A3 glossy paper: This product is not part of our catalogue.,"Dear Customer,
-
-Thank you for your order of 300 sheets of A4 matte paper. We are pleased to inform you that your order has been successfully finalized. Here are the details:
-
-- **Order Reference**: BC-20250408-59
-- **Item**: A4 matte paper
-- **Quantity**: 300 sheets
-- **Unit Price**: $0.18
-- **Line Total**: $54.00
-- **Delivery Date**: April 15, 2025
-
-Please note that we were unable to fulfill your request for 500 sheets of A3 glossy paper as it is not part of our current inventory. If you would like to discuss alternatives or have any other questions, feel free to reach out.
+Subtotal: $77.00
+Volume discount (10%): -$7.70
+Total: $69.30
+A 10% volume discount applies because your order covers 1,000 units in total.
 
 Thank you for choosing Beaver's Choice Paper Company.
 
 Best regards,
 Beaver's Choice Paper Company"
-12,2025-04-08,45793.63,4538.35,fulfilled,,"Dear Customer,
+7,2025-04-07,47162.119999999995,4479.400000000001,partially_fulfilled,1=sold; 2=declined; 3=sold; 4=sold,1000 sheets of matte A3 paper: We do not stock A3 paper; our paper sizes are A4 and letter size.,order_records,"Dear Customer,
 
-Thank you for your order! We are pleased to confirm that your order has been successfully processed. Here are the details:
+Thank you for your request. Here is the outcome for each item you asked for.
 
-- **Order Reference:** BC-20250408-64
-- **Items Sold:** 200 sheets of colorful cardstock
-- **Unit Price:** $0.15 per sheet
-- **Line Total:** $30.00
-- **Total Charged:** $30.00
-- **Ready to Ship On:** April 12, 2025
-- **Delivery Date:** April 15, 2025
+Order reference: BC-20250407-007
+Delivery: by April 15, 2025
 
-Please note that the standard printer paper and paper napkins you requested are currently out of stock, but we have placed orders for them, and they are expected to arrive by April 12, 2025. If you have any questions or need alternatives, feel free to contact us.
+Items we confirm:
+1. You asked for: 500 sheets of glossy A4 paper
+   We confirm: Glossy paper - 500 sheets x $0.20 per sheet = $100.00
+3. You asked for: 300 poster boards (24"" x 36"")
+   We confirm: Large poster paper (24x36 inches) - 300 units x $1.00 per unit = $300.00
+4. You asked for: 200 sheets of heavyweight cardstock
+   We confirm: Cardstock - 200 sheets x $0.15 per sheet = $30.00
+
+Subtotal: $430.00
+Volume discount (10%): -$43.00
+Total: $387.00
+A 10% volume discount applies because your order covers 1,000 units in total.
+
+Items we cannot supply:
+2. You asked for: 1000 sheets of matte A3 paper
+   Not supplied: We do not stock A3 paper; our paper sizes are A4 and letter size.
+
+Only part of your request can be supplied; the reason for each remaining item is shown above. Please contact us if you would like to discuss alternatives for those items.
+
+Best regards,
+Beaver's Choice Paper Company"
+8,2025-04-07,47247.91999999999,4505.400000000001,partially_fulfilled,1=sold; 2=sold; 3=declined; 4=sold,2000 sheets of A5 colored paper: We do not stock A5 paper; our paper sizes are A4 and letter size.,order_records,"Dear Customer,
+
+Thank you for your request. Here is the outcome for each item you asked for.
+
+Order reference: BC-20250407-008
+Delivery: by April 15, 2025
+
+Items we confirm:
+1. You asked for: 500 sheets of A4 glossy paper
+   We confirm: Glossy paper - 500 sheets x $0.20 per sheet = $100.00
+2. You asked for: 1000 sheets of A4 matte paper
+   We confirm: Matte paper - 1,000 sheets x $0.18 per sheet = $180.00
+4. You asked for: 3000 sheets of A4 recycled paper
+   We confirm: Recycled paper - 3,000 sheets x $0.08 per sheet = $240.00
+
+Subtotal: $520.00
+Volume discount (10%): -$52.00
+Total: $468.00
+A 10% volume discount applies because your order covers 4,500 units in total.
+
+Items we cannot supply:
+3. You asked for: 2000 sheets of A5 colored paper
+   Not supplied: We do not stock A5 paper; our paper sizes are A4 and letter size.
+
+Only part of your request can be supplied; the reason for each remaining item is shown above. Please contact us if you would like to discuss alternatives for those items.
+
+Best regards,
+Beaver's Choice Paper Company"
+9,2025-04-07,47255.649999999994,4498.650000000001,partially_fulfilled,1=sold; 2=declined; 3=needs_clarification,"100 sheets of A3 glossy paper: We do not stock A3 paper; our paper sizes are A4 and letter size.; 50 packets of 100% recycled kraft paper envelopes: We sell envelopes by the single unit, and we do not know how many come in a packet. Please tell us how many individual units you need and we will quote it.",agents_after_feedback,"Dear Customer,
+
+Thank you for your order. Here is the order summary:
+- Order Reference: BC-20250407-009
+- Delivery Date: by April 10, 2025
+- Items Confirmed:
+  - 200 sheets of A4 white printer paper at $0.05 per sheet, totaling $10.00.
+- Subtotal: $10.00
+- Total Charged: $10.00
+
+Items Not Supplied:
+- 100 sheets of A3 glossy paper: Not supplied as we do not stock A3 paper; our paper sizes are A4 and letter size.
+- 50 packets of 100% recycled kraft paper envelopes: Not supplied as we sell envelopes by the single unit, and we do not know how many come in a packet. Please tell us how many individual units you need and we will quote it.
+
+Thank you for choosing Beaver's Choice Paper Company."
+10,2025-04-08,47282.44999999999,4512.150000000001,fulfilled,1=sold; 2=sold,,agents_after_feedback,"Dear Customer,
+
+Thank you for your order. Here is the order summary:
+
+1. 500 sheets of high-quality glossy paper at $0.20 per sheet, totaling $100.00.
+2. 300 sheets of sturdy cardstock at $0.15 per sheet, totaling $45.00.
+
+The total charged for the order is $137.75, which includes a subtotal of $145.00 and a 5% volume discount of $7.25. The delivery is scheduled for April 15, 2025.
+
+Order Reference: BC-20250408-010
+
+We appreciate your business and look forward to serving you again.
+
+Best regards,
+Beaver's Choice Paper Company."
+11,2025-04-08,47298.649999999994,4512.150000000001,partially_fulfilled,1=declined; 2=sold,500 sheets of A3 glossy paper: We do not stock A3 paper; our paper sizes are A4 and letter size.,order_records,"Dear Customer,
+
+Thank you for your request. Here is the outcome for each item you asked for.
+
+Order reference: BC-20250408-011
+Delivery: by April 15, 2025
+
+Items we confirm:
+2. You asked for: 300 sheets of A4 matte paper
+   We confirm: Matte paper - 300 sheets x $0.18 per sheet = $54.00
+
+Subtotal: $54.00
+Total: $54.00
+No volume discount applies: discounts start at 500 units in total and your order covers 300 units.
+
+Items we cannot supply:
+1. You asked for: 500 sheets of A3 glossy paper
+   Not supplied: We do not stock A3 paper; our paper sizes are A4 and letter size.
+
+Only part of your request can be supplied; the reason for each remaining item is shown above. Please contact us if you would like to discuss alternatives for those items.
+
+Best regards,
+Beaver's Choice Paper Company"
+12,2025-04-08,47310.25,4514.150000000001,fulfilled,1=sold; 2=sold; 3=sold,,order_records,"Dear Customer,
+
+Thank you for your request. Here is the outcome for each item you asked for.
+
+Order reference: BC-20250408-012
+Delivery: by April 15, 2025
+
+Items we confirm:
+1. You asked for: 200 sheets of colorful cardstock
+   We confirm: Cardstock - 200 sheets x $0.15 per sheet = $30.00
+2. You asked for: 500 sheets of standard printer paper
+   We confirm: Standard copy paper - 500 sheets x $0.04 per sheet = $20.00
+3. You asked for: 100 paper napkins
+   We confirm: Paper napkins - 100 units x $0.02 per unit = $2.00
+
+Subtotal: $52.00
+Volume discount (5%): -$2.60
+Total: $49.40
+A 5% volume discount applies because your order covers 800 units in total.
 
 Thank you for choosing Beaver's Choice Paper Company.
 
 Best regards,
 Beaver's Choice Paper Company"
-13,2025-04-08,45793.63,4538.35,not_fulfilled,A4 printing paper: We could not deliver this item by 2025-04-10.; cardstock: We could not deliver this item by 2025-04-10.,"Dear Customer,
+13,2025-04-08,47334.78999999999,4491.95,partially_fulfilled,1=declined; 2=sold,"500 sheets of A4 printing paper: We could not deliver this item by April 10, 2025.",order_records,"Dear Customer,
 
-Thank you for your order. Unfortunately, we are unable to deliver both items by your requested deadline of April 10, 2025. 
+Thank you for your request. Here is the outcome for each item you asked for.
 
-- **A4 Printing Paper**: 500 sheets cannot be delivered by the required date, with an expected delivery date of April 12, 2025.
-- **Cardstock**: 200 sheets also cannot be delivered by the required date, with an expected delivery date of April 12, 2025.
+Order reference: BC-20250408-013
+Delivery: by April 10, 2025
 
+Items we confirm:
+2. You asked for: 200 sheets of cardstock
+   We confirm: Cardstock - 200 sheets x $0.15 per sheet = $30.00
 
-Best regards,
-Beaver's Choice Paper Company."
-14,2025-04-09,45806.92,4546.150000000001,partially_fulfilled,A4 paper: We could not deliver this item by 2025-04-15.; poster paper in various colors: We could not deliver this item by 2025-04-15.,"Dear Customer,
+Subtotal: $30.00
+Total: $30.00
+No volume discount applies: discounts start at 500 units in total and your order covers 200 units.
 
-Thank you for your order. We have successfully finalized your purchase of 500 sheets of cardstock. Here are the details:
+Items we cannot supply:
+1. You asked for: 500 sheets of A4 printing paper
+   Not supplied: We could not deliver this item by April 10, 2025.
 
-- **Order Reference**: BC-20250409-66
-- **Quantity**: 500 sheets of cardstock
-- **Unit Price**: $0.15 per sheet
-- **Line Total**: $75.00
-- **Discount**: 5% volume discount applied
-- **Total Price**: $71.25
-- **Delivery Date**: April 13, 2025
-
-Unfortunately, we were unable to fulfill your requests for 5,000 sheets of A4 paper and 2,000 sheets of poster paper in various colors by the requested deadline of April 15, 2025. The expected delivery date for these items is April 16, 2025, which is after your required date. 
-
-Please feel free to reach out if you would like to discuss alternative options for the A4 paper and poster paper.
+Only part of your request can be supplied; the reason for each remaining item is shown above. Please contact us if you would like to discuss alternatives for those items.
 
 Best regards,
-Beaver's Choice Paper Company."
-15,2025-04-12,45806.92,4546.150000000001,not_fulfilled,A4 white paper: We could not deliver this item by 2025-04-15.; A3 colored paper (assorted colors): This product is not part of our catalogue.; cardboard for signage: This product is not part of our catalogue.,"Dear Customer,
+Beaver's Choice Paper Company"
+14,2025-04-09,47338.0,4514.150000000001,partially_fulfilled,1=declined; 2=declined; 3=sold,"5,000 sheets of A4 paper: We could not deliver this item by April 15, 2025.; 2,000 sheets of poster paper in various colors: We could not deliver this item by April 15, 2025.",order_records,"Dear Customer,
 
-Thank you for your order request. Unfortunately, we are unable to fulfill your order as requested due to stock issues and product availability:
+Thank you for your request. Here is the outcome for each item you asked for.
 
-- **A4 white paper**: We can only deliver this item on **April 19, 2025**, which is after your required deadline of **April 15, 2025**.
-- **A3 colored paper (assorted colors)**: This product is not part of our catalogue.
-- **Cardboard for signage**: This product is also not part of our catalogue.
+Order reference: BC-20250409-014
+Delivery: by April 15, 2025
 
+Items we confirm:
+3. You asked for: 500 sheets of cardstock
+   We confirm: Cardstock - 500 sheets x $0.15 per sheet = $75.00
 
-Thank you for your understanding.
+Subtotal: $75.00
+Volume discount (5%): -$3.75
+Total: $71.25
+A 5% volume discount applies because your order covers 500 units in total.
 
-Best regards,
-Beaver's Choice Paper Company."
-16,2025-04-13,45827.02,4528.150000000001,partially_fulfilled,A4 printer paper: We could not deliver this item by 2025-04-15.,"Dear Customer,
+Items we cannot supply:
+1. You asked for: 5,000 sheets of A4 paper
+   Not supplied: We could not deliver this item by April 15, 2025.
+2. You asked for: 2,000 sheets of poster paper in various colors
+   Not supplied: We could not deliver this item by April 15, 2025.
 
-Thank you for your order. We have successfully finalized your purchase of 100 sheets of poster board. Here are the details:
-
-- **Order Reference:** BC-20250413-68
-- **Items Sold:** 100 sheets of Poster paper
-- **Unit Price:** $0.25
-- **Total:** $25.00
-- **Ready to Ship On:** 2025-04-13
-- **Delivery Date:** 2025-04-13
-
-
-Please feel free to contact us if you would like to explore alternative options for the A4 printer paper or colorful construction paper.
+Only part of your request can be supplied; the reason for each remaining item is shown above. Please contact us if you would like to discuss alternatives for those items.
 
 Best regards,
-Beaver's Choice Paper Company."
-17,2025-04-14,45839.52,4528.150000000001,partially_fulfilled,A4 white printer paper: We could not deliver this item by 2025-04-15.; A3 colored paper (assorted colors): This product is not part of our catalogue.; table napkins (white): We could not deliver this item by 2025-04-15.; paper cups (biodegradable): We could not deliver this item by 2025-04-15.,"Dear Customer,
+Beaver's Choice Paper Company"
+15,2025-04-12,47338.0,4514.150000000001,not_fulfilled,1=declined; 2=declined; 3=declined,"10,000 sheets of A4 white paper: We could not deliver this item by April 15, 2025.; 5,000 sheets of A3 colored paper (assorted colors): We do not stock A3 paper; our paper sizes are A4 and letter size.; 500 reams of cardboard: This product is not part of our catalogue.",order_records,"Dear Customer,
 
-Thank you for your order request. We have successfully finalized your order for 500 biodegradable paper plates. Here are the details:
+Thank you for your request. Here is the outcome for each item you asked for.
 
-- **Order Reference**: BC-20250414-68
-- **Item**: 500 biodegradable paper plates
-- **Unit Price**: $0.10
-- **Line Total (before discount)**: $50.00
-- **Discount**: 5% volume discount applied
-- **Final Line Total**: $47.50
-- **Delivery Date**: April 15, 2025
+Items we cannot supply:
+1. You asked for: 10,000 sheets of A4 white paper
+   Not supplied: We could not deliver this item by April 15, 2025.
+2. You asked for: 5,000 sheets of A3 colored paper (assorted colors)
+   Not supplied: We do not stock A3 paper; our paper sizes are A4 and letter size.
+3. You asked for: 500 reams of cardboard
+   Not supplied: This product is not part of our catalogue.
 
-Unfortunately, we were unable to fulfill the following items from your order:
-- **A4 white printer paper**: Requested 1000 sheets, but cannot meet the deadline. Expected delivery is on April 18, 2025 due to stock issues.
-- **A3 colored paper (assorted colors)**: This product is not offered in our catalogue, hence it cannot be supplied.
-- **Table napkins (white)**: Requested 2000 units, but cannot meet the deadline. Expected delivery is on April 21, 2025.
-- **Paper cups (biodegradable)**: Requested 1000 units, but cannot meet the deadline. Expected delivery is on April 18, 2025.
-
-Please feel free to contact us if you would like to discuss alternatives for the unavailable items.
+We are sorry that we cannot supply this request as asked. The reason for each item is shown above. Please contact us and we will be happy to suggest alternatives.
 
 Best regards,
-Beaver's Choice Paper Company."
-18,2025-04-14,45838.67999999999,4529.349999999999,not_fulfilled,high-quality white cardstock: We could not deliver this item by 2025-04-15.; standard printing paper: We could not deliver this item by 2025-04-15.,"Dear Customer,
+Beaver's Choice Paper Company"
+16,2025-04-13,47372.1,4482.150000000001,partially_fulfilled,1=declined; 2=sold; 3=sold,"500 sheets of A4 printer paper: We could not deliver this item by April 15, 2025.",order_records,"Dear Customer,
 
-Thank you for your order request for paper supplies for your upcoming ceremony. Unfortunately, we were unable to fulfill your entire order by the requested delivery date of April 15, 2025.
+Thank you for your request. Here is the outcome for each item you asked for.
 
-Here are the details of your order:
-- **Colored Paper**: 200 sheets in assorted colors - **Total Price: $20.00** (This item is available and can be delivered by April 14, 2025.)
+Order reference: BC-20250413-016
+Delivery: by April 15, 2025
 
-However, we regret to inform you that we cannot fulfill the following items by the requested deadline:
-- **High-quality White Cardstock**: 500 sheets - Expected delivery date is April 18, 2025.
-- **Standard Printing Paper**: 1000 sheets - Expected delivery date is April 18, 2025.
+Items we confirm:
+2. You asked for: 200 sheets of colorful construction paper
+   We confirm: Construction paper - 200 sheets x $0.07 per sheet = $14.00
+3. You asked for: 100 sheets of poster board
+   We confirm: Poster paper - 100 sheets x $0.25 per sheet = $25.00
 
-Please let us know if you would like to adjust your order or discuss alternative options for the items that cannot be supplied on time.
+Subtotal: $39.00
+Total: $39.00
+No volume discount applies: discounts start at 500 units in total and your order covers 300 units.
 
-Thank you for your understanding.
+Items we cannot supply:
+1. You asked for: 500 sheets of A4 printer paper
+   Not supplied: We could not deliver this item by April 15, 2025.
 
-Best regards,
-Beaver's Choice Paper Company."
-19,2025-04-15,45868.67999999999,4529.349999999999,partially_fulfilled,A4 glossy paper: We could not deliver this item by 2025-04-20.; A3 matte paper: This product is not part of our catalogue.,"Dear Customer,
-
-Thank you for your order! We are pleased to confirm that your order for 1000 sheets of cardstock in assorted colors has been successfully finalized. Here are the details:
-
-- **Order Reference**: BC-20250415-71
-- **Quantity**: 1000 sheets of cardstock
-- **Unit Price**: $0.15
-- **Line Total**: $135.00 (after a 10% volume discount)
-- **Delivery Date**: April 20, 2025
-
-Unfortunately, we were unable to fulfill the entire order:
-- **A4 glossy paper**: Unavailable as we cannot meet the delivery deadline.
-- **A3 matte paper**: Not offered in our catalogue.
-
-If you have any questions or would like to explore alternatives for the unavailable items, please feel free to contact us.
-
-Thank you for choosing Beaver's Choice Paper Company!"
-20,2025-04-17,46063.17999999999,4519.349999999999,partially_fulfilled,tickets: This product is not part of our catalogue.,"Dear Customer,
-
-Thank you for your order! We are pleased to confirm that your order has been successfully finalized with the reference number BC-20250417-75. Here are the details of your order:
-
-- **Flyers:** 5,000 units at $0.15 each, totaling $637.50 after a 15% volume discount.
-- **Posters:** 2,000 units at $0.25 each, totaling $425.00 after a 15% volume discount.
-
-**Total Amount Charged:** $1,062.50
-**Expected Delivery Date:** May 15, 2025
-**Ready to Ship On:** April 24, 2025
-
-Please note that we were unable to fulfill your request for 10,000 tickets as they are not part of our catalogue. We recommend contacting us for alternative options.
-
-Thank you for choosing Beaver's Choice Paper Company!
+Only part of your request can be supplied; the reason for each remaining item is shown above. Please contact us if you would like to discuss alternatives for those items.
 
 Best regards,
-Beaver's Choice Paper Company."
+Beaver's Choice Paper Company"
+17,2025-04-14,47419.6,4432.150000000001,partially_fulfilled,1=declined; 2=declined; 3=declined; 4=declined; 5=sold,"1000 sheets of A4 white printer paper: We could not deliver this item by April 15, 2025.; 500 sheets of A3 colored paper (assorted colors): We do not stock A3 paper; our paper sizes are A4 and letter size.; 2000 table napkins (white): We could not deliver this item by April 15, 2025.; 1000 paper cups (biodegradable): We could not deliver this item by April 15, 2025.",order_records,"Dear Customer,
+
+Thank you for your request. Here is the outcome for each item you asked for.
+
+Order reference: BC-20250414-017
+Delivery: by April 15, 2025
+
+Items we confirm:
+5. You asked for: 500 paper plates (biodegradable)
+   We confirm: Paper plates - 500 units x $0.10 per unit = $50.00
+
+Subtotal: $50.00
+Volume discount (5%): -$2.50
+Total: $47.50
+A 5% volume discount applies because your order covers 500 units in total.
+
+Items we cannot supply:
+1. You asked for: 1000 sheets of A4 white printer paper
+   Not supplied: We could not deliver this item by April 15, 2025.
+2. You asked for: 500 sheets of A3 colored paper (assorted colors)
+   Not supplied: We do not stock A3 paper; our paper sizes are A4 and letter size.
+3. You asked for: 2000 table napkins (white)
+   Not supplied: We could not deliver this item by April 15, 2025.
+4. You asked for: 1000 paper cups (biodegradable)
+   Not supplied: We could not deliver this item by April 15, 2025.
+
+Only part of your request can be supplied; the reason for each remaining item is shown above. Please contact us if you would like to discuss alternatives for those items.
+
+Best regards,
+Beaver's Choice Paper Company"
+18,2025-04-14,47393.95999999999,4477.349999999999,partially_fulfilled,1=declined; 2=declined; 3=sold,"500 sheets of high-quality white cardstock: We could not deliver this item by April 15, 2025.; 1000 sheets of standard printing paper: We could not deliver this item by April 15, 2025.",agents,"Dear Customer,
+
+Thank you for your order. Here is the order summary:
+
+- Order Reference: BC-20250414-018
+- Total Charged: $20.00
+- Delivery Date: by April 15, 2025
+
+**Items Confirmed:**
+- 200 sheets of colored paper in assorted colors - $20.00
+
+**Items Not Supplied:**
+1. 500 sheets of high-quality white cardstock - Not supplied: We could not deliver this item by April 15, 2025.
+2. 1000 sheets of standard printing paper - Not supplied: We could not deliver this item by April 15, 2025.
+
+Thank you for choosing Beaver's Choice Paper Company."
+19,2025-04-15,47403.939999999995,4505.95,partially_fulfilled,1=declined; 2=declined; 3=sold,"2000 sheets of A4 glossy paper: We could not deliver this item by April 20, 2025.; 1500 sheets of A3 matte paper: We do not stock A3 paper; our paper sizes are A4 and letter size.",order_records,"Dear Customer,
+
+Thank you for your request. Here is the outcome for each item you asked for.
+
+Order reference: BC-20250415-019
+Delivery: by April 20, 2025
+
+Items we confirm:
+3. You asked for: 1000 sheets of cardstock in assorted colors
+   We confirm: Cardstock - 1,000 sheets x $0.15 per sheet = $150.00
+
+Subtotal: $150.00
+Volume discount (10%): -$15.00
+Total: $135.00
+A 10% volume discount applies because your order covers 1,000 units in total.
+
+Items we cannot supply:
+1. You asked for: 2000 sheets of A4 glossy paper
+   Not supplied: We could not deliver this item by April 20, 2025.
+2. You asked for: 1500 sheets of A3 matte paper
+   Not supplied: We do not stock A3 paper; our paper sizes are A4 and letter size.
+
+Only part of your request can be supplied; the reason for each remaining item is shown above. Please contact us if you would like to discuss alternatives for those items.
+
+Best regards,
+Beaver's Choice Paper Company"
+20,2025-04-17,47598.439999999995,4495.95,partially_fulfilled,1=sold; 2=sold; 3=declined,"10,000 tickets: This product is not part of our catalogue.",order_records,"Dear Customer,
+
+Thank you for your request. Here is the outcome for each item you asked for.
+
+Order reference: BC-20250417-020
+Delivery: by May 15, 2025
+
+Items we confirm:
+1. You asked for: 5,000 flyers
+   We confirm: Flyers - 5,000 units x $0.15 per unit = $750.00
+2. You asked for: 2,000 posters
+   We confirm: Poster paper - 2,000 sheets x $0.25 per sheet = $500.00
+
+Subtotal: $1,250.00
+Volume discount (15%): -$187.50
+Total: $1,062.50
+A 15% volume discount applies because your order covers 7,000 units in total.
+
+Items we cannot supply:
+3. You asked for: 10,000 tickets
+   Not supplied: This product is not part of our catalogue.
+
+Only part of your request can be supplied; the reason for each remaining item is shown above. Please contact us if you would like to discuss alternatives for those items.
+
+Best regards,
+Beaver's Choice Paper Company"
